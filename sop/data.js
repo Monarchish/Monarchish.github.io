@@ -11,7 +11,7 @@ window.SOP_DATA = {
     "stats": {
       "flows": 24,
       "steps": 81,
-      "ops": 2797,
+      "ops": 2798,
       "with_checks": 0,
       "with_exc": 0,
       "with_out": 0,
@@ -3841,7 +3841,7 @@ window.SOP_DATA = {
       "roles": "【负责人】",
       "systems": [],
       "en": "",
-      "ops": 137,
+      "ops": 138,
       "steps": [
         {
           "n": 1,
@@ -3928,13 +3928,14 @@ window.SOP_DATA = {
           "title": "新钢",
           "summary": "",
           "code": false,
-          "ops": 39,
+          "ops": 40,
           "actions": [
             "打开（Open）「新钢」",
             "进入（Go to）「财务查询」→「发票清单查询」",
             "输入（Type）「发票清单查询 · 查询日期起」＝【查询日期起】",
             "输入（Type）「发票清单查询 · 查询日期止」＝【查询日期止】",
             "点击（Left Click）「查询」",
+            "点击（Left Click）「勾选所有发票」",
             "点击（Left Click）「导出明细」",
             "打开（Open）「发票清单查询」",
             "进入（Go to）「下载文件」",
