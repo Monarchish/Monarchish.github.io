@@ -411,60 +411,55 @@ const pMarkPath = document.getElementById('pMarkPath');
     return (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0);   // 早的在前
   });
 
-  // 章节星域：每一章占一个扇区，章内按时间从内到外铺开。
-  // 这样星图上能一眼分辨章节（不再是按人物标签混成一团），
-  // 且每章都有星延伸到外圈，中心不会挤满一坨。
-  const CH_ORDER = ['关于我',
-    '江都区机关幼儿园', '江都区实验小学', '江都区第二中学', '扬州技师学院',
-    '扬州顶津食品有限公司（康师傅）', '扬州钰能精密机械科技有限公司（培明传动）',
-    '扬州广菱电子有限公司', '江苏昊冠精密加工有限公司', '江苏亚威机床股份有限公司',
-    '交通银行信用卡中心', '南京工程学院', '中集同创浦江（上海）贸易有限公司'];
-  const chapMap = new Map(), chapFirst = [];
-  sorted.forEach(function (m) {
-    const k = String(m.key || '其他');
-    if (!chapMap.has(k)) { chapMap.set(k, []); chapFirst.push(k); }
-    chapMap.get(k).push(m);
+  // 同心轨道：时间当半径——早年落在内圈、越往后越向外一圈圈展开。
+  // 每颗星待在自己的环形轨道上，同一轨道的星沿整圈均匀排开（不是放射状扇区）。
+  // 这样既是一圈圈"轨道"，外圈也饱满，且时间/人生阶段一目了然。
+  const R_MIN = 1.55, R_MAX = GAL_R * 1.14;   // 最内圈 ~ 最外圈半径
+  const TRACKS = 20;                            // 轨道圈数
+  const nMem = sorted.length;
+  // 先按时间序把星均分到各圈，统计每圈数量与圈内序号
+  const trackOf = new Array(nMem), trackCnt = new Array(TRACKS).fill(0);
+  sorted.forEach(function (m, i) {
+    const ti = Math.min(TRACKS - 1, Math.floor(i / Math.max(1, nMem) * TRACKS));
+    trackOf[i] = ti; trackCnt[ti]++;
   });
-  const chapKeys = CH_ORDER.filter(function (k) { return chapMap.has(k); })
-    .concat(chapFirst.filter(function (k) { return CH_ORDER.indexOf(k) < 0; }));
-  const NCH = Math.max(1, chapKeys.length);
-  const SEC = TAU / NCH;                       // 每章扇区弧度
-  const R_MIN = 1.7, R_MAX = GAL_R * 1.06;     // 从内到外铺满，外圈不再空
+  const slotCursor = new Array(TRACKS).fill(0);
 
-  chapKeys.forEach(function (k, ci) {
-    const list = chapMap.get(k);
-    const cnt = list.length;
-    const baseA = ci * SEC;
-    list.forEach(function (m, j) {
-      const at = Date.parse(m.at || '') || tMin;
-      const h = hash(String(m.id || m.text));
-      const hR = hash('r|' + String(m.id || m.text));
-      const hY = hash('y|' + String(m.id || m.text));
-      const frac = cnt > 1 ? j / (cnt - 1) : 0.5;                       // 章内时间位置
-      const r = clamp(R_MIN + (R_MAX - R_MIN) * frac + (hR - 0.5) * 0.5, R_MIN * 0.8, GAL_R * 1.12);
-      const a = baseA + SEC * (0.10 + 0.80 * h) + r * 0.10;             // 扇区内打散 + 轻微螺旋
-      const o = ownerOf(m);
-      const imp = clamp(typeof m.imp === 'number' ? m.imp : 0.5, 0, 1);
-      const recency = clamp((at - tMin) / Math.max(1, tMax - tMin), 0, 1);
-      const n = {
-        id: String(m.id || ''), text: String(m.text || ''), title: String(m.title || ''), html: String(m.html || ''), dateText: String(m.dateText || ''), at: at, imp: imp,
-        key: String(m.key || ''),
-        tags: Array.isArray(m.tags) ? m.tags : [],
-        related: Array.isArray(m.related) ? m.related : [],
-        cat: PAL[m.cat] ? m.cat : 'other',
-        rgb: PAL[m.cat] || PAL.other,
-        owner: o,
-        x: Math.cos(a) * r,
-        // 高度在 ±0.5 之间按 hash 稳定分布，浮在盘面上下
-        y: (hY - 0.5) * 1.0,
-        z: Math.sin(a) * r,
-        size: (3.4 + imp * 4.2 + (m.cat === 'stable_profile' ? 1.2 : 0)) * (0.78 + 0.42 * recency),
-        phase: h * TAU,
-        ping: 0
-      };
-      stars.push(n);
-      if (!newest || n.at > newest.at) newest = n;
-    });
+  sorted.forEach(function (m, i) {
+    const at = Date.parse(m.at || '') || tMin;
+    const h = hash(String(m.id || m.text));
+    const hR = hash('r|' + String(m.id || m.text));
+    const hA = hash('a|' + String(m.id || m.text));
+    const hY = hash('y|' + String(m.id || m.text));
+    const ti = trackOf[i];
+    const slot = slotCursor[ti]++;
+    const cnt = trackCnt[ti];
+    // 半径：整圈共享一个半径，只留极小抖动让轨道有厚度但不散架
+    const r = clamp(R_MIN + (R_MAX - R_MIN) * (ti / Math.max(1, TRACKS - 1)) + (hR - 0.5) * 0.12, 0.9, GAL_R * 1.18);
+    // 角度：圈内均匀绕整圈 + 每圈一个起始相位（温和错开成旋涡）+ 小抖动
+    const phase = ti * 0.32;
+    const a = phase + TAU * (slot + 0.5) / Math.max(1, cnt) + (hA - 0.5) * 0.22;
+    const o = ownerOf(m);
+    const imp = clamp(typeof m.imp === 'number' ? m.imp : 0.5, 0, 1);
+    const recency = clamp((at - tMin) / Math.max(1, tMax - tMin), 0, 1);
+    const n = {
+      id: String(m.id || ''), text: String(m.text || ''), title: String(m.title || ''), html: String(m.html || ''), dateText: String(m.dateText || ''), at: at, imp: imp,
+      key: String(m.key || ''),
+      tags: Array.isArray(m.tags) ? m.tags : [],
+      related: Array.isArray(m.related) ? m.related : [],
+      cat: PAL[m.cat] ? m.cat : 'other',
+      rgb: PAL[m.cat] || PAL.other,
+      owner: o,
+      x: Math.cos(a) * r,
+      // 盘面厚度：星在轨道平面上下轻微浮动
+      y: (hY - 0.5) * 0.7,
+      z: Math.sin(a) * r,
+      size: (3.4 + imp * 4.2 + (m.cat === 'stable_profile' ? 1.2 : 0)) * (0.78 + 0.42 * recency),
+      phase: h * TAU,
+      ping: 0
+    };
+    stars.push(n);
+    if (!newest || n.at > newest.at) newest = n;
   });
 
   // ── 光斑贴图（圆点） ────────────────────────────────────
