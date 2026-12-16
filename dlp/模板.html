@@ -410,55 +410,61 @@ const pMarkPath = document.getElementById('pMarkPath');
   const sorted = memories.slice().sort(function (a, b) {
     return (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0);   // 早的在前
   });
-  // 先算每颗星"按时间该在的半径"，再按组取平均——
-  // 同一组的记忆聚在一起，星座才成形，不会被时间拉满整条旋臂
-  const rankOf = new Map(), groupSum = new Map(), groupCnt = new Map(), groupArm = new Map();
-  sorted.forEach(function (m, i) {
-    const rank = sorted.length > 1 ? i / (sorted.length - 1) : 0.5;
-    const rBase = 0.85 + 4.30 * Math.pow(rank, 0.85);
-    rankOf.set(m, rBase);
-    const g = String((Array.isArray(m.tags) && m.tags[0]) || m.cat || 'other');
-    groupSum.set(g, (groupSum.get(g) || 0) + rBase);
-    groupCnt.set(g, (groupCnt.get(g) || 0) + 1);
-    if (!groupArm.has(g)) groupArm.set(g, hash('arm:' + g) < 0.5 ? 0 : Math.PI);
-  });
 
-  sorted.forEach(function (m, i) {
-    const at = Date.parse(m.at || '') || tMin;
-    const rank = sorted.length > 1 ? i / (sorted.length - 1) : 0.5;
-    const h = hash(String(m.id || m.text));
-    const g = String((Array.isArray(m.tags) && m.tags[0]) || m.cat || 'other');
-    const gMean = groupSum.get(g) / Math.max(1, groupCnt.get(g));
-    // 整组围着平均半径聚拢，组内再抖一点点
-    const rTime = rankOf.get(m);
-    const r = clamp(0.45 * rTime + 0.55 * gMean + (h - 0.5) * 1.9, 0.5, GAL_R * 1.06);
-    const o = ownerOf(m);
-    const base = groupArm.get(g) + (o === 'her' ? 0.12 : -0.12);   // 整组随机落在某一条臂上
-    const a = base + SPIRAL * r + (h - 0.5) * 1.0;
-    const imp = clamp(typeof m.imp === 'number' ? m.imp : 0.5, 0, 1);
-    const recency = clamp((at - tMin) / Math.max(1, tMax - tMin), 0, 1);   // 0=最早 1=最新
-    const n = {
-      id: String(m.id || ''), text: String(m.text || ''), title: String(m.title || ''), html: String(m.html || ''), dateText: String(m.dateText || ''), at: at, imp: imp,
-      key: String(m.key || ''),
-      tags: Array.isArray(m.tags) ? m.tags : [],
-      related: Array.isArray(m.related) ? m.related : [],
-      cat: PAL[m.cat] ? m.cat : 'other',
-      rgb: PAL[m.cat] || PAL.other,
-      owner: o,
-      x: Math.cos(a) * r,
-      // 高度纯随机；只有不重要的记忆有几率沉到盘面下方
-      y: (function () {
-        const mag = 0.06 + Math.random() * 0.38;
-        if (imp >= 0.45) return mag;
-        return (Math.random() < 0.22) ? -mag : mag;
-      })(),          // 上下也拉开，真的浮在空间里
-      z: Math.sin(a) * r,
-      size: (3.4 + imp * 4.2 + (m.cat === 'stable_profile' ? 1.2 : 0)) * (0.78 + 0.42 * recency),
-      phase: h * TAU,
-      ping: 0
-    };
-    stars.push(n);
-    if (!newest || n.at > newest.at) newest = n;
+  // 章节星域：每一章占一个扇区，章内按时间从内到外铺开。
+  // 这样星图上能一眼分辨章节（不再是按人物标签混成一团），
+  // 且每章都有星延伸到外圈，中心不会挤满一坨。
+  const CH_ORDER = ['关于我',
+    '江都区机关幼儿园', '江都区实验小学', '江都区第二中学', '扬州技师学院',
+    '扬州顶津食品有限公司（康师傅）', '扬州钰能精密机械科技有限公司（培明传动）',
+    '扬州广菱电子有限公司', '江苏昊冠精密加工有限公司', '江苏亚威机床股份有限公司',
+    '交通银行信用卡中心', '南京工程学院', '中集同创浦江（上海）贸易有限公司'];
+  const chapMap = new Map(), chapFirst = [];
+  sorted.forEach(function (m) {
+    const k = String(m.key || '其他');
+    if (!chapMap.has(k)) { chapMap.set(k, []); chapFirst.push(k); }
+    chapMap.get(k).push(m);
+  });
+  const chapKeys = CH_ORDER.filter(function (k) { return chapMap.has(k); })
+    .concat(chapFirst.filter(function (k) { return CH_ORDER.indexOf(k) < 0; }));
+  const NCH = Math.max(1, chapKeys.length);
+  const SEC = TAU / NCH;                       // 每章扇区弧度
+  const R_MIN = 1.7, R_MAX = GAL_R * 1.06;     // 从内到外铺满，外圈不再空
+
+  chapKeys.forEach(function (k, ci) {
+    const list = chapMap.get(k);
+    const cnt = list.length;
+    const baseA = ci * SEC;
+    list.forEach(function (m, j) {
+      const at = Date.parse(m.at || '') || tMin;
+      const h = hash(String(m.id || m.text));
+      const hR = hash('r|' + String(m.id || m.text));
+      const hY = hash('y|' + String(m.id || m.text));
+      const frac = cnt > 1 ? j / (cnt - 1) : 0.5;                       // 章内时间位置
+      const r = clamp(R_MIN + (R_MAX - R_MIN) * frac + (hR - 0.5) * 0.5, R_MIN * 0.8, GAL_R * 1.12);
+      const a = baseA + SEC * (0.10 + 0.80 * h) + r * 0.10;             // 扇区内打散 + 轻微螺旋
+      const o = ownerOf(m);
+      const imp = clamp(typeof m.imp === 'number' ? m.imp : 0.5, 0, 1);
+      const recency = clamp((at - tMin) / Math.max(1, tMax - tMin), 0, 1);
+      const n = {
+        id: String(m.id || ''), text: String(m.text || ''), title: String(m.title || ''), html: String(m.html || ''), dateText: String(m.dateText || ''), at: at, imp: imp,
+        key: String(m.key || ''),
+        tags: Array.isArray(m.tags) ? m.tags : [],
+        related: Array.isArray(m.related) ? m.related : [],
+        cat: PAL[m.cat] ? m.cat : 'other',
+        rgb: PAL[m.cat] || PAL.other,
+        owner: o,
+        x: Math.cos(a) * r,
+        // 高度在 ±0.5 之间按 hash 稳定分布，浮在盘面上下
+        y: (hY - 0.5) * 1.0,
+        z: Math.sin(a) * r,
+        size: (3.4 + imp * 4.2 + (m.cat === 'stable_profile' ? 1.2 : 0)) * (0.78 + 0.42 * recency),
+        phase: h * TAU,
+        ping: 0
+      };
+      stars.push(n);
+      if (!newest || n.at > newest.at) newest = n;
+    });
   });
 
   // ── 光斑贴图（圆点） ────────────────────────────────────
